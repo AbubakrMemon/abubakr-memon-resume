@@ -23,5 +23,15 @@ function Network() {
   </group>;
 }
 export default function NeuralScene() {
-  return <div className="scene-canvas" aria-hidden="true"><Canvas dpr={[1, 1.5]} camera={{ position: [0, 0, 4.4], fov: 42 }}><ambientLight intensity={0.6} /><Float speed={0.7} rotationIntensity={0.08} floatIntensity={0.18}><Network /></Float></Canvas></div>;
+  const disabledEvents = () => ({
+    enabled: false,
+    priority: 1,
+    compute: () => {},
+    connected: undefined,
+    handlers: {},
+    connect: () => {},
+    disconnect: () => {},
+  });
+
+  return <div className="scene-canvas" aria-hidden="true"><Canvas events={disabledEvents} dpr={[1, 1.5]} camera={{ position: [0, 0, 4.4], fov: 42 }}><ambientLight intensity={0.6} /><Float speed={0.7} rotationIntensity={0.08} floatIntensity={0.18}><Network /></Float></Canvas></div>;
 }
