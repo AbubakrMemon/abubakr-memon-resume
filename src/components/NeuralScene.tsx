@@ -1,37 +1,102 @@
-import { useRef } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { Line, Float } from "@react-three/drei";
-import * as THREE from "three";
+import { useEffect, useRef } from "react";
+import "./neural-scene.css";
 
-function Network() {
-  const group = useRef<THREE.Group>(null);
-  const points = Array.from({ length: 30 }, (_, i) => {
-    const t = i * 2.399;
-    const r = 0.65 + (i % 7) * 0.14;
-    return new THREE.Vector3(Math.cos(t) * r, Math.sin(t * 1.3) * r * 0.65, Math.sin(t) * r);
-  });
-  useFrame(({ pointer }, delta) => {
-    if (!group.current) return;
-    group.current.rotation.y += delta * 0.08;
-    group.current.rotation.x = THREE.MathUtils.damp(group.current.rotation.x, pointer.y * 0.17, 3, delta);
-    group.current.rotation.z = THREE.MathUtils.damp(group.current.rotation.z, -pointer.x * 0.13, 3, delta);
-  });
-  return <group ref={group}>
-    {points.map((p, i) => <mesh key={i} position={p}><sphereGeometry args={[i % 5 === 0 ? 0.045 : 0.025, 12, 12]} /><meshBasicMaterial color={i % 6 === 0 ? "#8ce8ff" : "#38bdf8"} /></mesh>)}
-    {points.map((p, i) => <Line key={`l${i}`} points={[p, points[(i + 1) % points.length], points[(i + 5) % points.length]]} color="#2878a5" transparent opacity={0.45} lineWidth={0.8} />)}
-    <mesh><icosahedronGeometry args={[0.35, 2]} /><meshBasicMaterial color="#2878a5" wireframe transparent opacity={0.18} /></mesh>
-  </group>;
-}
 export default function NeuralScene() {
-  const disabledEvents = () => ({
-    enabled: false,
-    priority: 1,
-    compute: () => {},
-    connected: undefined,
-    handlers: {},
-    connect: () => {},
-    disconnect: () => {},
-  });
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  return <div className="scene-canvas" aria-hidden="true"><Canvas events={disabledEvents} dpr={[1, 1.5]} camera={{ position: [0, 0, 4.4], fov: 42 }}><ambientLight intensity={0.6} /><Float speed={0.7} rotationIntensity={0.08} floatIntensity={0.18}><Network /></Float></Canvas></div>;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+
+    const points = Array.from({ length: 38 }, (_, index) => {
+      const angle = index * 2.399;
+      const radius = 0.18 + (index % 9) * 0.075;
+      return {
+        x: 0.5 + Math.cos(angle) * radius,
+        y: 0.5 + Math.sin(angle * 1.3) * radius * 0.75,
+        z: Math.sin(angle) * radius,
+        size: index % 6 === 0 ? 2.7 : 1.6,
+      };
+    });
+    let frame = 0;
+    let animation = 0;
+    let width = 0;
+    let height = 0;
+    let pixelRatio = 1;
+    let pointerX = 0;
+    let pointerY = 0;
+
+    const resize = () => {
+      const bounds = canvas.getBoundingClientRect();
+      pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+      width = bounds.width;
+      height = bounds.height;
+      canvas.width = Math.round(width * pixelRatio);
+      canvas.height = Math.round(height * pixelRatio);
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    };
+    const move = (event: PointerEvent) => {
+      const bounds = canvas.getBoundingClientRect();
+      pointerX = ((event.clientX - bounds.left) / bounds.width - 0.5) * 18;
+      pointerY = ((event.clientY - bounds.top) / bounds.height - 0.5) * 14;
+    };
+    const leave = () => { pointerX = 0; pointerY = 0; };
+
+    const draw = () => {
+      frame += 0.002;
+      context.clearRect(0, 0, width, height);
+      const projected = points.map((point) => {
+        const rotation = frame + point.z * 0.8;
+        const x = (point.x - 0.5) * Math.cos(rotation) - point.z * Math.sin(rotation);
+        const depth = (point.x - 0.5) * Math.sin(rotation) + point.z * Math.cos(rotation);
+        const perspective = 1 + depth * 0.6;
+        return {
+          x: width * (0.5 + x * perspective) + pointerX,
+          y: height * (0.5 + (point.y - 0.5) * perspective) + pointerY,
+          size: point.size * perspective,
+          depth,
+        };
+      });
+
+      projected.forEach((point, index) => {
+        [index + 1, index + 5, index + 9].forEach((targetIndex) => {
+          const target = projected[targetIndex % projected.length];
+          const distance = Math.hypot(point.x - target.x, point.y - target.y);
+          if (distance > Math.min(width, height) * 0.28) return;
+          context.beginPath();
+          context.moveTo(point.x, point.y);
+          context.lineTo(target.x, target.y);
+          context.strokeStyle = `rgba(56, 189, 248, ${Math.max(0.05, 0.24 - distance / 1400)})`;
+          context.lineWidth = 0.8;
+          context.stroke();
+        });
+      });
+
+      projected.forEach((point, index) => {
+        context.beginPath();
+        context.arc(point.x, point.y, point.size, 0, Math.PI * 2);
+        context.fillStyle = index % 6 === 0 ? "#a7efff" : "#38bdf8";
+        context.shadowBlur = index % 6 === 0 ? 16 : 8;
+        context.shadowColor = "#38bdf8";
+        context.fill();
+      });
+      context.shadowBlur = 0;
+      animation = window.requestAnimationFrame(draw);
+    };
+
+    resize();
+    draw();
+    window.addEventListener("resize", resize);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerleave", leave);
+    return () => {
+      window.cancelAnimationFrame(animation);
+      window.removeEventListener("resize", resize);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+
+  return <div className="scene-canvas" aria-hidden="true"><canvas ref={canvasRef} /></div>;
 }
